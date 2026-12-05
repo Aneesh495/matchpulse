@@ -1,4 +1,6 @@
+import math
 import unittest
+from matchpulse.contracts import ContractError
 from matchpulse.temporal import Temporal
 from matchpulse.evaluation import ridge_plus_minus,cluster_bootstrap,rolling_split
 
@@ -11,6 +13,19 @@ class Research(unittest.TestCase):
             old=m.parameters[i];m.parameters[i]=old+1e-6;a=m.forward(xs)[0];m.parameters[i]=old-1e-6;b=m.forward(xs)[0];m.parameters[i]=old
             self.assertAlmostEqual(g[i],sum(w*(u-v)/2e-6 for w,u,v in zip([.3,-.8],a,b)),places=7)
         prefix=m.predict(xs[:2]);xs.append([100,100]);self.assertEqual(prefix,m.predict(xs[:2]))
+
+    def test_temporal_fit_requires_exactly_two_targets(self):
+        model=Temporal(2,2,7)
+        sequence=[[.2,.4],[-.3,.5]]
+        initial=model.state()
+        for targets in ([],[1],[1,0,1]):
+            with self.subTest(targets=targets):
+                with self.assertRaisesRegex(ContractError,"exactly two targets"):
+                    model.fit_one(sequence,targets)
+                self.assertEqual(model.state(),initial)
+        loss,norm=model.fit_one(sequence,[1,0])
+        self.assertTrue(math.isfinite(loss) and math.isfinite(norm))
+        self.assertEqual(model.optimizer.step,1)
 
     def test_collinear_plus_minus(self):
         beta=ridge_plus_minus([[1,1],[1,1]],[2,2],2)
