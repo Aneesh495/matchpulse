@@ -46,6 +46,7 @@ class Temporal:
         return g
 
     def fit_one(self,sequence:list[list[float]],targets:list[float])->tuple[float,float]:
+        if len(targets)!=2:raise ContractError("temporal training requires exactly two targets")
         out,states=self.forward(sequence)
         terms=[bernoulli(o,y) for o,y in zip(out,targets)]
         gradient=self.gradient(sequence,states,[term[1] for term in terms])
