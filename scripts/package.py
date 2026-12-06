@@ -15,9 +15,10 @@ if not (root/'dist/index.html').exists():raise SystemExit('run make build first'
 a.output.parent.mkdir(parents=True,exist_ok=True)
 files=subprocess.check_output(['git','ls-files'],cwd=root,text=True).splitlines()
 commit=subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True).strip()
+if any(name.startswith(('.agent-local/','data/','runtime/','evidence/')) for name in files):
+    raise SystemExit('restricted path in tracked source')
 with tarfile.open(a.output,'x:gz') as archive:
     for name in files:
-        if name.startswith(('.agent-local/','data/','runtime/','evidence/')):raise SystemExit('restricted path in tracked source')
         archive.add(root/name,arcname='matchpulse/'+name,recursive=False)
     for path in (root/'dist').rglob('*'):
         if path.is_file():archive.add(path,arcname='matchpulse/'+str(path.relative_to(root)),recursive=False)
