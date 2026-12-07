@@ -2,6 +2,7 @@
 from __future__ import annotations
 import argparse
 import json
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -55,10 +56,11 @@ def main():
             else:
                 d=Deal.parse(later_deal());print(canonical(dict(status='passed',scope='synthetic demonstration only',target='guaranteed conditional consideration',guaranteed=d.guaranteed,addons_upper=d.addons_upper)))
             return
+        if a.command == 'replay' and (not math.isfinite(a.speed) or a.speed <= 0):
+            raise ContractError('finite positive replay speed required')
         s=Store(':memory:' if a.command=='demo' else a.db);engine=Engine(s);engine.seed(packet())
         try:
             events=[json.loads(line) for line in a.input.read_text().splitlines()] if a.input else deliveries()
-            if a.command=='replay' and a.speed<=0:raise ContractError('positive replay speed required')
             for i,event in enumerate(events):
                 if a.command=='replay' and i:
                     delay=max(0,event['second']-events[i-1]['second'])/a.speed
