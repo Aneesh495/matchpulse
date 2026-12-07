@@ -52,3 +52,22 @@ class CompletedCorrections(unittest.TestCase):
         for x in e.ticker():
             self.assertEqual(x['median'],prior[x['person_id']]['median']);self.assertEqual(x['delta'],0)
         s.close()
+
+
+class ReplayCLI(unittest.TestCase):
+    def test_invalid_speed_does_not_create_a_store(self):
+        import subprocess
+        import sys
+
+        with tempfile.TemporaryDirectory() as directory:
+            for speed in ("nan", "inf", "0"):
+                with self.subTest(speed=speed):
+                    path = Path(directory) / f"{speed}.db"
+                    result = subprocess.run(
+                        [sys.executable, "-m", "matchpulse.cli", "replay",
+                         "--db", str(path), "--speed", speed],
+                        capture_output=True, text=True, check=False,
+                    )
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn("finite positive replay speed required", result.stderr)
+                    self.assertFalse(path.exists())
