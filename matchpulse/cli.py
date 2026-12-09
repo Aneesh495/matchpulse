@@ -58,9 +58,10 @@ def main():
             return
         if a.command == 'replay' and (not math.isfinite(a.speed) or a.speed <= 0):
             raise ContractError('finite positive replay speed required')
-        s=Store(':memory:' if a.command=='demo' else a.db);engine=Engine(s);engine.seed(packet())
+        events=[json.loads(line) for line in a.input.read_text().splitlines()] if a.input else deliveries()
+        s=Store(':memory:' if a.command=='demo' else a.db)
         try:
-            events=[json.loads(line) for line in a.input.read_text().splitlines()] if a.input else deliveries()
+            engine=Engine(s);engine.seed(packet())
             for i,event in enumerate(events):
                 if a.command=='replay' and i:
                     delay=max(0,event['second']-events[i-1]['second'])/a.speed
