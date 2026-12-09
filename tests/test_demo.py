@@ -71,3 +71,23 @@ class ReplayCLI(unittest.TestCase):
                     self.assertEqual(result.returncode, 1)
                     self.assertIn("finite positive replay speed required", result.stderr)
                     self.assertFalse(path.exists())
+
+    def test_unreadable_event_input_does_not_create_a_store(self):
+        import subprocess
+        import sys
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            bad = root / "bad.jsonl"
+            bad.write_text("{not JSON}\n")
+            for command, source in (("ingest", bad), ("replay", root / "missing.jsonl")):
+                with self.subTest(command=command):
+                    db = root / f"{command}.db"
+                    result = subprocess.run(
+                        [sys.executable, "-m", "matchpulse.cli", command,
+                         "--db", str(db), "--input", str(source)],
+                        capture_output=True, text=True, check=False,
+                    )
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn('"status":"failed"', result.stderr)
+                    self.assertFalse(db.exists())
