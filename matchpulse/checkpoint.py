@@ -38,7 +38,8 @@ class EpochTrainer:
             if saved.get('source')!=self.source or saved.get('input_hash')!=input_hash or saved.get('stage')!=stage or saved.get('seed')!=seed or saved.get('epochs')!=epochs:
                 raise ContractError('checkpoint source, inputs or protocol mismatch')
             count=saved.get('completed_epochs')
-            if type(count) is not int or not 0<=count<=epochs or len(saved.get('losses',[]))!=count:
+            loss_history=saved.get('losses')
+            if type(count) is not int or not 0<=count<=epochs or not isinstance(loss_history,list) or len(loss_history)!=count:
                 raise ContractError('invalid epoch progress')
             restored=type(model).restore(saved.get('model'))
             if (restored.inputs,restored.hidden,restored.seed,getattr(restored,"outputs",2))!=(model.inputs,model.hidden,model.seed,getattr(model,"outputs",2)):
@@ -48,7 +49,7 @@ class EpochTrainer:
             model=restored
             try:sampler.setstate(tuples(saved['sampler_rng']))
             except (ValueError,TypeError,KeyError) as exc:raise ContractError('invalid sampler RNG checkpoint') from exc
-            initial=saved['initial'];losses=list(saved['losses'])
+            initial=saved['initial'];losses=list(loss_history)
             low,high=saved['gradient_min'],saved['gradient_max']
         else:
             count=0;initial=list(model.parameters);losses=[];low=float('inf');high=0.0
