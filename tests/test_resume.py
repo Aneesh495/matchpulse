@@ -33,3 +33,16 @@ class Resume(unittest.TestCase):
             p=out/'inputs-11.json';raw=json.loads(p.read_text());raw['rating_train'][0]['targets']=[1,1];raw['rating_train'][0]['sequence'][0][0]=999;p.write_text(json.dumps(raw))
             with self.assertRaises(ContractError):train_diagnostic(out,resume=True)
         with self.assertRaises(ContractError):Adam.restore(dict(m=[0],v=[-1],step=1,rate=.01),1)
+
+    def test_corrupt_loss_history_is_rejected_as_a_checkpoint_error(self):
+        with tempfile.TemporaryDirectory() as temp:
+            out=Path(temp)/'run'
+            with self.assertRaises(InterruptedError):
+                train_diagnostic(out,interrupt_after_epochs=1)
+            path=out/'checkpoint-rating-11.json'
+            original=json.loads(path.read_text())
+            for losses in (None, {"0": 0.5}, "0", []):
+                with self.subTest(losses=losses):
+                    path.write_text(json.dumps(dict(original,losses=losses)))
+                    with self.assertRaisesRegex(ContractError,'invalid epoch progress'):
+                        train_diagnostic(out,resume=True)
