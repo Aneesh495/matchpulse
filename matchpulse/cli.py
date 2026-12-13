@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 import time
-from .contracts import ContractError,canonical,identifier
+from .contracts import ContractError,Envelope,canonical,identifier
 from .storage import Store
 from .engine import Engine
 from .demo import packet,deliveries,later_deal,MATCH_ID
@@ -59,14 +59,19 @@ def main():
         if a.command == 'replay' and (not math.isfinite(a.speed) or a.speed <= 0):
             raise ContractError('finite positive replay speed required')
         events=[json.loads(line) for line in a.input.read_text().splitlines()] if a.input else deliveries()
+        replay_delays=[]
+        if a.command=='replay':
+            # Use the same clock defaults and validation as the ingester.
+            seconds=[Envelope.parse(event).second for event in events]
+            replay_delays=[max(0,current-previous)/a.speed for previous,current in zip(seconds,seconds[1:])]
+            if any(delay>60 for delay in replay_delays):
+                raise ContractError('single replay wait exceeds 60 seconds; use higher speed or ingest')
         s=Store(':memory:' if a.command=='demo' else a.db)
         try:
             engine=Engine(s);engine.seed(packet())
             for i,event in enumerate(events):
                 if a.command=='replay' and i:
-                    delay=max(0,event['second']-events[i-1]['second'])/a.speed
-                    if delay>60:raise ContractError('single replay wait exceeds 60 seconds; use higher speed or ingest')
-                    time.sleep(delay)
+                    time.sleep(replay_delays[i-1])
                 result=engine.ingest(event)
                 if a.command=='demo':print(canonical(dict(event=event['event_id'],version=result.get('version'),score=result['snapshot']['score'],corrections=len(result['snapshot']['corrections']))))
             if a.command=='demo':engine.deal(later_deal())

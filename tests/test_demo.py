@@ -91,3 +91,41 @@ class ReplayCLI(unittest.TestCase):
                     self.assertEqual(result.returncode, 1)
                     self.assertIn('"status":"failed"', result.stderr)
                     self.assertFalse(db.exists())
+
+    def test_replay_accepts_default_seconds_and_rejects_bad_clock_before_writes(self):
+        import json
+        import subprocess
+        import sys
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            start = [dict(event) for event in deliveries()[:2]]
+            for event in start:
+                event.pop("second", None)
+            events = root / "events.jsonl"
+
+            def replay(rows, db):
+                events.write_text("".join(json.dumps(row) + "\n" for row in rows))
+                return subprocess.run(
+                    [sys.executable, "-m", "matchpulse.cli", "replay",
+                     "--db", str(db), "--input", str(events)],
+                    capture_output=True, text=True, timeout=15, check=False,
+                )
+
+            good_db = root / "valid.db"
+            good = replay(start, good_db)
+            self.assertEqual(good.returncode, 0, good.stderr)
+            self.assertTrue(good_db.is_file())
+            self.assertIsInstance(json.loads(good.stdout), dict)
+
+            for value, diagnostic in (
+                ("bad clock", "second"), (2000, "single replay wait exceeds 60 seconds"),
+            ):
+                with self.subTest(second=value):
+                    bad_db = root / "invalid.db"
+                    bad = replay([start[0], {**start[1], "second": value,
+                                  "kind": "pass", "payload": {}}], bad_db)
+                    self.assertEqual(bad.returncode, 1, bad.stderr)
+                    reason = json.loads(bad.stderr)["reason"]
+                    self.assertIn(diagnostic, reason)
+                    self.assertFalse(bad_db.exists())
