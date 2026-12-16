@@ -1,5 +1,7 @@
 import sqlite3
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from matchpulse.storage import Store
 from matchpulse.contracts import canonical, ContractError
 from test_contracts import event
@@ -49,6 +51,25 @@ class Journal(unittest.TestCase):
         s.close()
 
 class StorageBudget(unittest.TestCase):
+    def test_rejected_database_preserves_existing_journal_mode(self):
+        for configured_version, budget in [(99, 512_000_000), (2, 1)]:
+            with self.subTest(version=configured_version, max_bytes=budget), TemporaryDirectory() as directory:
+                path = Path(directory) / "matches.sqlite3"
+                db = sqlite3.connect(path)
+                db.execute("PRAGMA journal_mode=DELETE")
+                db.execute(f"PRAGMA user_version={configured_version}")
+                db.close()
+
+                with self.assertRaises(ContractError):
+                    Store(path, max_bytes=budget)
+
+                db = sqlite3.connect(path)
+                try:
+                    self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], configured_version)
+                    self.assertEqual(db.execute("PRAGMA journal_mode").fetchone()[0], "delete")
+                finally:
+                    db.close()
+
     def test_full_database_preserves_transaction_boundary(self):
         s=Store(':memory:',max_bytes=256000)
         with self.assertRaises(sqlite3.OperationalError):
