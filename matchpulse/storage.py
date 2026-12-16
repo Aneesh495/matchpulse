@@ -63,10 +63,9 @@ class Store:
         self.db = sqlite3.connect(self.path, isolation_level=None, timeout=10)
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys=ON")
-        self.db.execute("PRAGMA journal_mode=WAL")
-        self.db.execute("PRAGMA synchronous=FULL")
         version = self.db.execute("PRAGMA user_version").fetchone()[0]
         if version not in (0, 1, 2):
+            self.db.close()
             raise ContractError(f"unsupported schema version {version}")
         page_size=self.db.execute("PRAGMA page_size").fetchone()[0]
         if type(max_bytes) is not int or max_bytes < page_size*32:
@@ -77,6 +76,9 @@ class Store:
         if actual>pages:
             self.db.close()
             raise ContractError("existing database exceeds configured storage cap")
+        # WAL changes the database file. Do not enable it for a rejected store.
+        self.db.execute("PRAGMA journal_mode=WAL")
+        self.db.execute("PRAGMA synchronous=FULL")
         self.db.executescript(SCHEMA)
         self.db.execute("PRAGMA user_version=2")
         for table in ("journal", "snapshots", "stream", "estimates", "identity_audit", "aliases", "registrations", "deals", "context_assertions"):
