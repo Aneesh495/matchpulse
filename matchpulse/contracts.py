@@ -96,7 +96,8 @@ class Envelope:
                 raise ContractError(f"{name} must be a positive integer")
         if e.period > 5 or e.ordinal > 1000000 or e.revision > 100000:
             raise ContractError("bounded match envelope exceeded")
-        if e.kind not in KINDS or e.mode not in MODES:
+        if (not isinstance(e.kind, str) or e.kind not in KINDS
+                or not isinstance(e.mode, str) or e.mode not in MODES):
             raise ContractError("unsupported kind or mode")
         for name in ("occurred_at", "received_at"):
             instant(getattr(e, name))
@@ -123,8 +124,10 @@ class Envelope:
                 raise ContractError(f"{key} must be a boolean")
         if e.kind == "lineup" and (e.period != 1 or e.second != 0):
             raise ContractError("lineup assertions must precede play")
-        if e.kind in {"role", "lineup"} and e.payload.get("role") not in ROLES:
-            raise ContractError("role required")
+        if e.kind in {"role", "lineup"}:
+            role = e.payload.get("role")
+            if not isinstance(role, str) or role not in ROLES:
+                raise ContractError("role required")
         if e.kind == "retract":
             identifier(e.payload.get("target"), "retraction target")
         return cls(**{**asdict(e), "occurred_at": instant(e.occurred_at),

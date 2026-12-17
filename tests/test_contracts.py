@@ -41,3 +41,16 @@ class OutcomeContracts(unittest.TestCase):
         event(payload={"x":30,"y":40})
         with self.assertRaises(ContractError):event(payload={"success":"false"})
         with self.assertRaises(ContractError):event(kind="lineup",second=20,payload={"role":"CM"})
+
+    def test_category_fields_require_strings(self):
+        cases = (
+            {"kind": ["pass"]},
+            {"mode": {"source": "synthetic"}},
+            {"kind": "role", "payload": {"role": ["CM"]}},
+            {"kind": "lineup", "payload": {"role": {"name": "CM"}}},
+        )
+        for overrides in cases:
+            with self.subTest(overrides=overrides):
+                with self.assertRaises(ContractError):
+                    event(**overrides)
+        self.assertEqual(event(kind="role", payload={"role": "CM"}).payload["role"], "CM")
