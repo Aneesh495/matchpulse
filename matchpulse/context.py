@@ -33,7 +33,8 @@ class ContextFact:
             raise ContractError('invalid context revision')
         if type(fact.withdrawn) is not bool:
             raise ContractError('withdrawn must be Boolean')
-        start, end = instant(fact.valid_from), instant(fact.valid_to) if fact.valid_to else None
+        start = instant(fact.valid_from)
+        end = None if fact.valid_to is None else instant(fact.valid_to)
         if end and end <= start:
             raise ContractError('empty context interval')
         known = instant(fact.known_at)
