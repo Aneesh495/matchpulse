@@ -1,3 +1,4 @@
+from contextlib import closing
 import sqlite3
 import unittest
 from matchpulse.context import ContextLedger
@@ -76,3 +77,21 @@ class PacketContracts(unittest.TestCase):
         self.assertEqual(s.db.execute('SELECT count(*) FROM sources').fetchone()[0],0)
         with self.assertRaises(ContractError):e.seed({'ignored_records':[]})
         s.close()
+
+
+class ContextIntervals(unittest.TestCase):
+    def test_only_null_means_no_end_date(self):
+        with closing(store()) as s:
+            ledger = ContextLedger(s)
+            for value in ("", False, 0, []):
+                with self.subTest(value=value):
+                    with self.assertRaisesRegex(ContractError, "timestamp"):
+                        ledger.append(contract(kind="availability", valid_to=value,
+                                               details={"status": "suspended"}))
+            self.assertEqual(ledger.view("p1", "2026-01-01T00:00:00Z",
+                                         "2026-01-01T00:00:00Z")["facts"], [])
+            self.assertTrue(ledger.append(contract(kind="availability", valid_to=None,
+                                                   details={"status": "suspended"})))
+            assertion, = ledger.view("p1", "2026-01-01T00:00:00Z",
+                                      "2026-01-01T00:00:00Z")["facts"]
+            self.assertIsNone(assertion["valid_to"])
