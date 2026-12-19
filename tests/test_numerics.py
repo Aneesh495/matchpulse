@@ -16,6 +16,17 @@ class Gradients(unittest.TestCase):
             numeric=sum(a*(b-c)/(2*eps) for a,b,c in zip([.4,-.8],y1,y2))
             self.assertAlmostEqual(g[i],numeric,places=7)
 
+    def test_bernoulli_preserves_small_loss_and_gradient_for_correct_extreme_logits(self):
+        expected = math.log1p(math.exp(-80))
+        for logit, target, sign in ((80, 1, -1), (-80, 0, 1)):
+            with self.subTest(logit=logit, target=target):
+                loss, slope = bernoulli(logit, target)
+                self.assertGreater(loss, 0)
+                self.assertAlmostEqual(loss / expected, 1.0, places=14)
+                self.assertAlmostEqual(slope / expected, sign, places=14)
+        self.assertEqual(bernoulli(80, 0), (80.0, 1.0))
+        self.assertEqual(bernoulli(-80, 1), (80.0, -1.0))
+
     def test_censor_likelihood_gradient(self):
         for lower,upper in [(1.,1.),(.3,1.7),(None,1.2),(.7,None)]:
             loss,g=gaussian_interval(.6,-.3,lower,upper)

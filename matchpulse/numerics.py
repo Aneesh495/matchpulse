@@ -16,7 +16,15 @@ def softplus(x: float) -> float:
 
 def bernoulli(logit: float, target: float) -> tuple[float,float]:
     finite(target,0,1,"Bernoulli target")
-    return softplus(logit)-target*logit,sigmoid(logit)-target
+    # Keep the exponentially small tail before subtracting a unit target.
+    # Computing sigmoid(logit) - 1 rounds to zero long before underflow.
+    weight = math.exp(-abs(logit))
+    tail = math.log1p(weight)
+    tail_gradient = weight / (1 + weight)
+    if logit >= 0:
+        residual = 1 - target
+        return residual * logit + tail, residual - tail_gradient
+    return -target * logit + tail, tail_gradient - target
 
 
 def gaussian_interval(mu: float, log_sigma: float, lower: float | None, upper: float | None) -> tuple[float,list[float]]:
