@@ -17,6 +17,20 @@ from .training import train_diagnostic
 from .campaign import campaign
 
 
+def event_records(path):
+    if path is None:
+        for raw in deliveries():
+            yield raw, Envelope.parse(raw).second
+        return
+    with path.open(encoding='utf-8') as feed:
+        for line_number, line in enumerate(feed, 1):
+            try:
+                raw = json.loads(line)
+                yield raw, Envelope.parse(raw).second
+            except ValueError as exc:
+                raise ContractError(f'input line {line_number}: {exc}') from exc
+
+
 def main():
     p=argparse.ArgumentParser();p.add_argument('command',choices=['doctor','demo','import','ingest','replay','train','acceptance','valuation-audit','bench','data','release'])
     p.add_argument('--db',default='runtime/matchpulse.db');p.add_argument('--input',type=Path)
@@ -58,18 +72,19 @@ def main():
             return
         if a.command == 'replay' and (not math.isfinite(a.speed) or a.speed <= 0):
             raise ContractError('finite positive replay speed required')
-        events=[json.loads(line) for line in a.input.read_text().splitlines()] if a.input else deliveries()
+        # Preflight the full feed before opening or seeding the journal. Storage
+        # or reducer errors still retain the ingester's per-event transaction semantics.
+        events=list(event_records(a.input))
         replay_delays=[]
         if a.command=='replay':
-            # Use the same clock defaults and validation as the ingester.
-            seconds=[Envelope.parse(event).second for event in events]
+            seconds=[second for _,second in events]
             replay_delays=[max(0,current-previous)/a.speed for previous,current in zip(seconds,seconds[1:])]
             if any(delay>60 for delay in replay_delays):
                 raise ContractError('single replay wait exceeds 60 seconds; use higher speed or ingest')
         s=Store(':memory:' if a.command=='demo' else a.db)
         try:
             engine=Engine(s);engine.seed(packet())
-            for i,event in enumerate(events):
+            for i,(event,_) in enumerate(events):
                 if a.command=='replay' and i:
                     time.sleep(replay_delays[i-1])
                 result=engine.ingest(event)
