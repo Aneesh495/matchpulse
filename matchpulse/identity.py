@@ -44,6 +44,31 @@ class Identity:
                 return row["person_id"]
         return None
 
+    def _has_binding_conflict(self, provider: str, vendor_id: str, person_id: str,
+                              start: str, end: str | None, known: str) -> bool:
+        # At a start or stop, the effective assertion can change. A stop can
+        # expose an older assertion that was hidden at the proposed start.
+        row = self.s.db.execute("""
+            WITH relevant AS (
+                SELECT person_id, valid_from, valid_to, known_at FROM aliases
+                WHERE provider=:provider AND vendor_id=:vendor_id AND known_at<=:known
+                  AND (valid_to IS NULL OR valid_to>:start)
+                  AND (:end IS NULL OR valid_from<:end)
+            ), boundaries(t) AS (
+                SELECT :start UNION SELECT valid_from FROM relevant WHERE valid_from>:start
+                UNION SELECT valid_to FROM relevant
+                    WHERE valid_to>:start AND (:end IS NULL OR valid_to<:end)
+            )
+            SELECT 1 FROM boundaries
+            WHERE (
+                SELECT person_id FROM relevant
+                WHERE valid_from<=t AND (valid_to IS NULL OR valid_to>t)
+                ORDER BY known_at DESC LIMIT 1
+            ) <> :person_id LIMIT 1
+        """, dict(provider=provider, vendor_id=vendor_id, person_id=person_id,
+                  start=start, end=end, known=known)).fetchone()
+        return row is not None
+
     def bind(self, provider: str, vendor_id: str, person_id: str, valid_from: str,
              known_at: str, reason: str, valid_to: str | None = None, action: str = "bind") -> None:
         for value in (provider, vendor_id, person_id):
@@ -55,7 +80,7 @@ class Identity:
         if not reason.strip() or action not in {"bind", "merge", "split"}:
             raise ContractError("audited identity reason and action required")
         old = self.resolve(provider, vendor_id, valid_from, known_at)
-        if old and old != person_id and action == "bind":
+        if action == "bind" and self._has_binding_conflict(provider, vendor_id, person_id, start, end, known):
             raise ContractError("collision needs explicit audited merge or split")
         self.s.db.execute("INSERT INTO aliases(provider,vendor_id,person_id,valid_from,valid_to,known_at) VALUES(?,?,?,?,?,?)",
             (provider, vendor_id, person_id, start, end, known))
