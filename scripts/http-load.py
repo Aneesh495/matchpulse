@@ -16,6 +16,7 @@ from matchpulse.storage import Store
 from matchpulse.resources import guard
 from matchpulse.numerics import atomic_json
 from matchpulse.contracts import canonical,identifier
+from matchpulse.http_trace import read_event_ids
 
 run=identifier(sys.argv[1]);out=root/'evidence'/run;guard(root,50_000_000);out.mkdir(parents=True,exist_ok=False)
 source=subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True).strip()
@@ -36,14 +37,7 @@ def request(event):
 def stream(after):
     req=urllib.request.Request(base+'/api/events',headers={'Last-Event-ID':str(after)})
     with urllib.request.urlopen(req,timeout=5) as response:
-        ids=[]
-        while len(ids)<8:
-            line=response.readline().decode()
-            if line.startswith('id: '):ids.append(int(line[4:]))
-            if line.startswith('event: recovery'):
-                while response.readline()!=b'\n':pass
-                break
-        return dict(after=after,ids=ids)
+        return dict(after=after,ids=read_event_ids(response))
 try:
     for attempt in range(60):
         if process.poll() is not None:raise RuntimeError('load server exited')
@@ -58,7 +52,7 @@ try:
         # Each reconnect reads a distinct durable prefix chosen before inspection.
         streams=list(pool.map(stream,[1,10,20,30,40,50,60,70]))
     for trace in streams:
-        if trace['ids']!=sorted(set(trace['ids'])) or min(trace['ids'])<=trace['after']:raise RuntimeError('stream resume sequence failure')
+        if not trace['ids'] or trace['ids']!=sorted(set(trace['ids'])) or min(trace['ids'])<=trace['after']:raise RuntimeError('stream resume sequence failure')
     with urllib.request.urlopen(base+'/api/state',timeout=10) as response:state=json.load(response)
     measured=[m for m in state['matches'] if m['id'].startswith('http-load-')]
     if len(measured)!=16 or any(m['score']!=[1,0] or m['version']!=37 for m in measured):raise RuntimeError('concurrent fixture final state mismatch')
