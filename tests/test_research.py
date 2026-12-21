@@ -2,7 +2,7 @@ import math
 import unittest
 from matchpulse.contracts import ContractError
 from matchpulse.temporal import Temporal
-from matchpulse.evaluation import ridge_plus_minus,cluster_bootstrap,rolling_split
+from matchpulse.evaluation import ridge_plus_minus,cluster_bootstrap,rolling_split,brier,log_loss,calibration
 
 
 class Research(unittest.TestCase):
@@ -40,3 +40,14 @@ class Research(unittest.TestCase):
         r=dict(feature_known_at="2023-01-01T00:00:00Z",label_known_at="2025-01-01T00:00:00Z",window_end="2023-07-01T00:00:00Z",club="a")
         split=rolling_split([r],"2023-08-01T00:00:00Z","2024-01-01T00:00:00Z","2024-08-01T00:00:00Z")
         self.assertEqual(split["train"],[]);self.assertEqual(split["excluded"],[r])
+
+
+    def test_probability_metrics_reject_invalid_target_values(self):
+        for metric in (brier, log_loss, calibration):
+            for value in (-0.1, 1.1, float("nan"), float("inf")):
+                with self.subTest(metric=metric.__name__, target=value):
+                    with self.assertRaisesRegex(ContractError, "invalid target"):
+                        metric([.75], [value])
+        self.assertAlmostEqual(brier([.75, .25], [1, 0]), .0625)
+        self.assertAlmostEqual(log_loss([.75, .25], [1, 0]), -math.log(.75))
+        self.assertAlmostEqual(calibration([.75, .25], [1, 0], bins=2)[1]["frequency"], 1)
