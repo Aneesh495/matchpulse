@@ -28,6 +28,7 @@ def rolling_split(records:list[dict],train_end:str,validation_end:str,test_end:s
 def brier(probabilities:list[float],targets:list[float])->float:
     if not probabilities or len(probabilities)!=len(targets):raise ContractError("empty or mismatched evaluation")
     if any(not math.isfinite(p) or not 0<=p<=1 for p in probabilities):raise ContractError("invalid probability")
+    if any(not math.isfinite(y) or not 0<=y<=1 for y in targets):raise ContractError("invalid target: expected a finite value in [0, 1]")
     return sum((p-y)**2 for p,y in zip(probabilities,targets))/len(targets)
 
 
