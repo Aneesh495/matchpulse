@@ -34,7 +34,7 @@ def gaussian_interval(mu: float, log_sigma: float, lower: float | None, upper: f
     sigma=math.exp(max(-5,min(5,log_sigma)))
     if lower is not None and upper is not None and lower==upper:
         z=(lower-mu)/sigma
-        return math.log(sigma)+0.5*z*z+0.5*math.log(2*math.pi),[-z/sigma,1-z*z]
+        return math.log(sigma)+0.5*z*z+0.5*math.log(2*math.pi),[-z/sigma,1-z*z if -5<log_sigma<5 else 0.0]
     if lower is not None and upper is not None and upper<lower:
         raise ContractError("inverted censor interval")
     zl=(lower-mu)/sigma if lower is not None else -math.inf
@@ -43,7 +43,8 @@ def gaussian_interval(mu: float, log_sigma: float, lower: float | None, upper: f
     pdf=lambda z:math.exp(-0.5*z*z)/math.sqrt(2*math.pi)
     # Survival differences avoid catastrophic cancellation in the positive tail.
     probability=(0.5*math.erfc(zl/math.sqrt(2))-0.5*math.erfc(zu/math.sqrt(2))) if zl>0 else cdf(zu)-cdf(zl)
-    probability=max(1e-14,probability)
+    if probability <= 1e-14:
+        return -math.log(1e-14),[0.0,0.0]
     pl,pu=pdf(zl),pdf(zu)
     gradient_mu=(pu-pl)/(sigma*probability)
     term_l=zl*pl if math.isfinite(zl) else 0

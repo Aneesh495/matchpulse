@@ -35,6 +35,22 @@ class Gradients(unittest.TestCase):
                 diff=(gaussian_interval(*a,lower,upper)[0]-gaussian_interval(*b,lower,upper)[0])/2e-6
                 self.assertAlmostEqual(diff,g[i],places=5)
 
+    def test_clipped_censor_objective_and_gradient_agree(self):
+        # Beyond the fitted sigma bound the objective is constant in log_sigma.
+        for log_sigma in (-6., 6.):
+            loss, g = gaussian_interval(.3, log_sigma, .5, .5)
+            self.assertTrue(math.isfinite(loss))
+            self.assertEqual(g[1], 0.0)
+            plus = gaussian_interval(.3, log_sigma + 1e-5, .5, .5)[0]
+            minus = gaussian_interval(.3, log_sigma - 1e-5, .5, .5)[0]
+            self.assertEqual(plus, minus)
+        # If tiny mass is floored, both returned gradients must be zero.
+        loss, g = gaussian_interval(0., 0., 8., 9.)
+        self.assertAlmostEqual(loss, -math.log(1e-14))
+        self.assertEqual(g, [0.0, 0.0])
+        for mu, sigma in [(1e-5,0.),(-1e-5,0.),(0.,1e-5),(0.,-1e-5)]:
+            self.assertEqual(gaussian_interval(mu, sigma, 8., 9.)[0], loss)
+
     def test_learning_and_checkpoint_resume(self):
         m=Dense(1,4,1,3);before=m.parameters.copy()
         for _ in range(100):
