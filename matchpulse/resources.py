@@ -48,6 +48,7 @@ def inventory(root:Path)->dict:
 
 
 def guard(root:Path,reserve:int=0)->dict:
+    if type(reserve) is not int or reserve<0:raise ContractError("storage reservation must be a nonnegative integer")
     measured=inventory(root)
     if measured['project_bytes']+reserve>PROJECT_LIMIT:raise ContractError("project storage budget exceeded")
     if platform.system()=='Darwin' and measured['volume_used_bytes']+reserve>MAC_LIMIT:raise ContractError("Mac-used budget exceeded")
