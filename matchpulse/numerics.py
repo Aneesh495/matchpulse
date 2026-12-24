@@ -31,6 +31,12 @@ def gaussian_interval(mu: float, log_sigma: float, lower: float | None, upper: f
     """NLL on log1p fee measured in millions. Missing bounds mean censoring."""
     if lower is None and upper is None:
         return 0.0,[0.0,0.0]
+    mu=finite(mu,-math.inf,math.inf,"censor mean")
+    log_sigma=finite(log_sigma,-math.inf,math.inf,"censor log sigma")
+    if lower is not None:
+        lower=finite(lower,-math.inf,math.inf,"censor lower bound")
+    if upper is not None:
+        upper=finite(upper,-math.inf,math.inf,"censor upper bound")
     sigma=math.exp(max(-5,min(5,log_sigma)))
     if lower is not None and upper is not None and lower==upper:
         z=(lower-mu)/sigma
