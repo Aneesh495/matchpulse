@@ -64,16 +64,42 @@ def cluster_bootstrap(differences:list[float],groups:list[str],seed:int=29,repet
 
 
 def ridge_plus_minus(designs:list[list[float]],outcomes:list[float],penalty:float=10)->list[float]:
-    if not designs or len(designs)!=len(outcomes) or penalty<=0:raise ContractError("invalid ridge design")
+    """Solve the augmented ridge system with streaming Givens QR.
+
+    Start with sqrt(penalty)*I and zero RHS, then rotate each observation
+    into the triangular factor. The objective is still ||Xb-y||²+penalty||b||²,
+    but without forming XᵀX (which squares the condition number).
+    Memory is O(n²); work is O(rows*n²), as for the original Gram formation.
+    """
+    if not designs or len(designs)!=len(outcomes) or not math.isfinite(penalty) or penalty<=0:
+        raise ContractError("invalid ridge design")
     n=len(designs[0])
-    if n>100 or any(len(row)!=n for row in designs):raise ContractError("bounded consistent plus-minus design required")
-    a=[[sum(x[i]*x[j] for x in designs)+(penalty if i==j else 0) for j in range(n)]+[sum(x[i]*y for x,y in zip(designs,outcomes))] for i in range(n)]
-    for c in range(n):
-        pivot=max(range(c,n),key=lambda r:abs(a[r][c]));a[c],a[pivot]=a[pivot],a[c]
-        scale=a[c][c]
-        if abs(scale)<1e-12:raise ContractError("singular regularized design")
-        a[c]=[v/scale for v in a[c]]
-        for r in range(n):
-            if r!=c:
-                factor=a[r][c];a[r]=[v-factor*w for v,w in zip(a[r],a[c])]
-    return [row[-1] for row in a]
+    if not 0<n<=100 or any(len(row)!=n for row in designs):
+        raise ContractError("bounded consistent plus-minus design required")
+    if any(not math.isfinite(v) for row in designs for v in row) or any(not math.isfinite(y) for y in outcomes):
+        raise ContractError("nonfinite ridge design")
+    regularizer=math.sqrt(penalty)
+    r=[[regularizer if i==j else 0.0 for j in range(n)] for i in range(n)]
+    rhs=[0.0]*n
+    for design,outcome in zip(designs,outcomes):
+        row=list(design)
+        y=outcome
+        for j in range(n):
+            norm=math.hypot(r[j][j],row[j])
+            if not math.isfinite(norm) or norm==0:
+                raise ContractError("unrepresentable regularized design")
+            c,s=r[j][j]/norm,row[j]/norm
+            r[j][j]=norm
+            for k in range(j+1,n):
+                old=r[j][k]
+                r[j][k]=c*old+s*row[k]
+                row[k]=-s*old+c*row[k]
+            old_rhs=rhs[j]
+            rhs[j]=c*old_rhs+s*y
+            y=-s*old_rhs+c*y
+    result=[0.0]*n
+    for j in range(n-1,-1,-1):
+        result[j]=(rhs[j]-math.fsum(r[j][k]*result[k] for k in range(j+1,n)))/r[j][j]
+    if any(not math.isfinite(v) for v in result):
+        raise ContractError("unrepresentable regularized solution")
+    return result
