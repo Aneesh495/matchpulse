@@ -75,6 +75,35 @@ def role_calibration_audit(rows):
                 roles={name: report(groups) for name, groups in sorted(by_role.items())})
 
 
+def calibration_refinement_audit(rows):
+    """Observe the absolute residual mass as a fixed score grid is refined.
+
+    Construct all coarser buckets from the finest grid so they are nested.
+    The triangle inequality guarantees nondecreasing empirical ECE, but
+    smaller occupied supports make fine estimates noisier, not truer.
+    """
+    require(bool(rows), "empty calibration rows")
+    finest = [[] for _ in range(40)]
+    for p, y, _role in rows:
+        require(math.isfinite(p) and 0 <= p <= 1 and y in (0, 1),
+                "invalid calibration row")
+        finest[min(39, int(p * 40))].append(y - p)
+    # Aggregate the same underlying signed residuals, not rounded means.
+    masses = [math.fsum(values) for values in finest]
+    counts = [len(values) for values in finest]
+    result = []
+    for bins in (5, 10, 20, 40):
+        step = 40 // bins
+        support = [sum(counts[i:i+step]) for i in range(0, 40, step)]
+        ece = math.fsum(abs(math.fsum(masses[i:i+step]))
+                        for i in range(0, 40, step)) / len(rows)
+        occupied = [n for n in support if n]
+        result.append(dict(bins=bins, observations=len(rows),
+                           occupied_bins=len(occupied),
+                           minimum_occupied_support=min(occupied), ece=ece))
+    return result
+
+
 def verify_training(path:Path)->dict:
     config=json.loads((path/'CONFIG.json').read_text());require(config['mode']=='synthetic','training data mode changed')
     summary=[]
@@ -127,7 +156,8 @@ def verify_training(path:Path)->dict:
         require(abs(sum(hazards)/len(hazards)-fee['report']['move']['brier'])<1e-10,'hazard summary mismatch')
         require(abs(sum(conditionals)/len(conditionals)-fee['report']['conditional_nll'])<1e-10,'conditional NLL summary mismatch')
         summary.append(dict(seed=seed,rating_brier=sum(squared)/len(squared),fee_nll=sum(conditionals)/len(conditionals),
-                            role_calibration=role_audit))
+                            role_calibration=role_audit,
+                            score_grid_calibration=calibration_refinement_audit(role_rows)))
     return dict(status='passed',profile='synthetic-diagnostic',seeds=summary,full_acceptance='blocked')
 
 
