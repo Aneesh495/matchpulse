@@ -1,6 +1,7 @@
 import math
 import unittest
 from matchpulse.numerics import Dense,bernoulli,gaussian_interval
+from matchpulse.contracts import ContractError
 
 
 class Gradients(unittest.TestCase):
@@ -62,3 +63,10 @@ class Gradients(unittest.TestCase):
         loss=lambda o:(o[0]**2,[2*o[0]])
         m.fit_one([.3],loss);r.fit_one([.3],loss)
         self.assertEqual(m.parameters,r.parameters)
+
+    def test_censor_likelihood_rejects_nonfinite_parameters_and_bounds(self):
+        for args in [(float("nan"), 0., .1, .2), (0., float("nan"), .1, .2),
+                     (0., 0., float("nan"), .2), (0., 0., .1, float("inf")),
+                     (float("inf"), 0., None, .2)]:
+            with self.subTest(args=args), self.assertRaises(ContractError):
+                gaussian_interval(*args)
