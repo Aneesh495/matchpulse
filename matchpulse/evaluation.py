@@ -103,3 +103,42 @@ def ridge_plus_minus(designs:list[list[float]],outcomes:list[float],penalty:floa
     if any(not math.isfinite(v) for v in result):
         raise ContractError("unrepresentable regularized solution")
     return result
+
+
+def ridge_plus_minus_report(designs:list[list[float]],outcomes:list[float],penalty:float=10)->dict:
+    """Fit as usual and expose exact signed lineup aliases, not causal player effects.
+
+    If k columns are identical up to sign, their signed combined effect is
+    identifiable along that direction, but the individual coefficients are not.
+    Their minimum squared penalty is penalty/k times that combined effect squared.
+    General linear dependencies are outside this exact alias diagnostic.
+    """
+    coefficients = ridge_plus_minus(designs, outcomes, penalty)
+    columns = list(zip(*designs))
+    unobserved = [i for i, col in enumerate(columns) if all(v == 0 for v in col)]
+    consumed = set(unobserved)
+    groups = []
+    for i, column in enumerate(columns):
+        if i in consumed:
+            continue
+        indices, signs = [i], [1]
+        consumed.add(i)
+        opposite = tuple(-v for v in column)
+        for j in range(i+1, len(columns)):
+            if j in consumed:
+                continue
+            if columns[j] == column:
+                sign = 1
+            elif columns[j] == opposite:
+                sign = -1
+            else:
+                continue
+            indices.append(j)
+            signs.append(sign)
+            consumed.add(j)
+        if len(indices) > 1:
+            groups.append(dict(columns=indices, signs=signs,
+                               combined_effect=math.fsum(coefficients[j]*s for j,s in zip(indices,signs)),
+                               effective_penalty=penalty/len(indices)))
+    return dict(scope='exact-signed-column-aliases-only', coefficients=coefficients,
+                unobserved_columns=unobserved, alias_groups=groups)

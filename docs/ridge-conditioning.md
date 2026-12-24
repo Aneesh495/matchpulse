@@ -14,3 +14,16 @@ The independent regression checks these coefficients and predictions across
 common offsets up to 10^10, and exactly collinear player indicator columns
 with small positive penalties. The synthetic offsets are numerical stress
 tests, not a claim about the scale or performance of the actual football model.
+
+## Exact lineup alias diagnostics
+
+Two identical (or opposite) activity columns cannot identify their individual
+player coefficients from the observed design. Ridge makes the optimization
+unique but does not create independent evidence. For k signed-copy columns
+representing one combined effect b, minimizing the squared coefficients under
+that combined-effect constraint gives b²/k. Hence the effective directional
+penalty is lambda/k. With x=(-2,-1,1,2), y=x and lambda=10, the independent
+scalar solution is 0.5, 0.667, 0.8 and 0.889 for 1, 2, 4 and 8 copies, despite
+unchanged rank one. `ridge_plus_minus_report` exposes combined signed effects,
+exact groups and unobserved columns without changing the solver or claiming
+causal attribution. This does not diagnose every possible linear dependency.
