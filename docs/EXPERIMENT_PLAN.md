@@ -13,3 +13,14 @@ Full protocol remains blocked pending rights and acquisition. Required independe
 Engineering profile: 16 interleaved synthetic fixtures, all 37 event envelopes including retractions, one duplicate each, durable restart, 20x event-clock replay, concurrent clients and SSE reconnect. Measure normalization-to-commit processing separately from upstream freshness. p95 processing budget: 250 ms per normalized delivery. Acquisition freshness has no configured SLO because no licensed live feed is acquired. Full and diagnostic status are distinct.
 
 Engineering addendum: epoch checkpoints and exact resume were added without changing generators, targets, split identities, seeds, model shapes, epoch counts or scoring. Fault-injected and uninterrupted artifacts must match byte-for-byte. Timing instrumentation now records queue, journal/read, reduction and durable commit separately. The same 16 callers, 592 deliveries and 250 ms gate remain in place; earlier misses remain retained. New context and comparison paths use authored source assertions and cannot satisfy real-data acquisition gates.
+
+### Score-grid refinement diagnostic
+
+At verification time the held-out first rating target is reported on nested
+5, 10, 20 and 40-bin grids. The absolute signed residual mass is monotone
+under refinement by the triangle inequality. On a synthetic control with
+100 forecasts at 0.21 (50 positives) and 100 at 0.29 (no positives), five
+and ten bins report zero ECE; twenty bins report 0.29. A calibrated control
+at the same two scores remains zero. Occupied counts and minimum support
+accompany each estimate because finer grids can be noisier. This is a
+descriptive diagnostic, not a claim of population calibration.
