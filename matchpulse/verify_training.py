@@ -104,6 +104,45 @@ def calibration_refinement_audit(rows):
     return result
 
 
+def rank_discrimination_audit(rows):
+    """Threshold AP and half-credit AUC, invariant to order within score ties.
+
+    Compare exact scores with two deliberate decimal quantizations to expose
+    dependence on precision. The quantized values are diagnostics, not model
+    predictions or calibrated probabilities for downstream decisions.
+    """
+    require(bool(rows), "empty ranking rows")
+    for p, y, _role in rows:
+        require(math.isfinite(p) and 0 <= p <= 1 and y in (0, 1), "invalid ranking row")
+    positives = sum(int(y) for _, y, _ in rows)
+    negatives = len(rows) - positives
+    reports = []
+    for decimals in (None, 2, 1):
+        groups = {}
+        for p, y, _ in rows:
+            score = p if decimals is None else round(p, decimals)
+            group = groups.setdefault(score, [0, 0])
+            group[int(y)] += 1
+        seen, hits, doubled_wins, ties = 0, 0, 0, 0
+        ap_terms = []
+        for score in sorted(groups, reverse=True):
+            n, p = groups[score]
+            below_negatives = negatives - (seen - hits) - n
+            doubled_wins += p * (2 * below_negatives + n)
+            ties += p * n
+            seen += n + p
+            hits += p
+            if positives:
+                ap_terms.append(p / positives * hits / seen)
+        reports.append(dict(decimals=decimals, distinct_scores=len(groups),
+                            observations=len(rows), positives=positives,
+                            positive_negative_ties=ties,
+                            threshold_ap=math.fsum(ap_terms) if positives else None,
+                            roc_auc=doubled_wins / (2 * positives * negatives)
+                            if positives and negatives else None))
+    return reports
+
+
 def verify_training(path:Path)->dict:
     config=json.loads((path/'CONFIG.json').read_text());require(config['mode']=='synthetic','training data mode changed')
     summary=[]
@@ -157,7 +196,8 @@ def verify_training(path:Path)->dict:
         require(abs(sum(conditionals)/len(conditionals)-fee['report']['conditional_nll'])<1e-10,'conditional NLL summary mismatch')
         summary.append(dict(seed=seed,rating_brier=sum(squared)/len(squared),fee_nll=sum(conditionals)/len(conditionals),
                             role_calibration=role_audit,
-                            score_grid_calibration=calibration_refinement_audit(role_rows)))
+                            score_grid_calibration=calibration_refinement_audit(role_rows),
+                            rank_discrimination=rank_discrimination_audit(role_rows)))
     return dict(status='passed',profile='synthetic-diagnostic',seeds=summary,full_acceptance='blocked')
 
 
