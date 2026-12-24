@@ -24,6 +24,14 @@ class Resume(unittest.TestCase):
             identities=[(e['stage'],e['seed'],e['epoch']) for e in epochs]
             self.assertEqual(len(identities),42);self.assertEqual(len(set(identities)),42)
             self.assertEqual(verify_training(resumed)['status'],'passed')
+            report_path=resumed/'rating-11.json'
+            original=report_path.read_text()
+            tampered=json.loads(original)
+            tampered['report']['by_role']['0']['calibration'][0]['n']+=1
+            report_path.write_text(json.dumps(tampered))
+            with self.assertRaisesRegex(ValueError,'role calibration summary mismatch'):
+                verify_training(resumed)
+            report_path.write_text(original)
             with self.assertRaises(ContractError):train_diagnostic(resumed,resume=True)
 
     def test_changed_inputs_and_invalid_optimizer_rejected(self):

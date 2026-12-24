@@ -46,6 +46,35 @@ def likelihood(mu,log_sigma,lower,upper):
     return -math.log(max(1e-14,prob))
 
 
+def role_calibration_audit(rows):
+    """Independent fixed-bin calibration of the held-out first rating target.
+
+    Role-level bins retain exact counts; the cancellation gap is descriptive,
+    not evidence of significance, especially with only ten examples per role.
+    """
+    require(bool(rows), "empty role calibration rows")
+    by_role = {}
+    pooled = [[] for _ in range(5)]
+    for p, y, role in rows:
+        require(math.isfinite(p) and 0 <= p <= 1 and y in (0, 1)
+                and type(role) is int and 0 <= role < 8, "invalid role calibration row")
+        bucket = min(4, int(p*5))
+        by_role.setdefault(str(role), [[] for _ in range(5)])[bucket].append((p, y))
+        pooled[bucket].append((p, y))
+    def report(groups):
+        return [dict(lower=i/5, upper=(i+1)/5, n=len(values),
+                     prediction=math.fsum(p for p,y in values)/len(values) if values else None,
+                     frequency=math.fsum(y for p,y in values)/len(values) if values else None)
+                for i, values in enumerate(groups)]
+    def mass(groups):
+        return math.fsum(abs(math.fsum(y-p for p,y in values)) for values in groups)
+    pooled_ece = mass(pooled)/len(rows)
+    role_ece = math.fsum(mass(groups) for groups in by_role.values())/len(rows)
+    return dict(pooled_ece=pooled_ece, role_weighted_ece=role_ece,
+                gap=max(0., role_ece-pooled_ece),
+                roles={name: report(groups) for name, groups in sorted(by_role.items())})
+
+
 def verify_training(path:Path)->dict:
     config=json.loads((path/'CONFIG.json').read_text());require(config['mode']=='synthetic','training data mode changed')
     summary=[]
@@ -64,12 +93,24 @@ def verify_training(path:Path)->dict:
             require(saved['report']['gradient_max']>0,'no gradient observed')
             require(saved['report']['training_loss'][-1]<saved['report']['training_loss'][0],'training did not improve')
         predictions=rating['predictions'];require(len(predictions)==80,'held-out rating workload incomplete')
-        squared=[];losses=[]
+        squared=[];losses=[];role_rows=[]
         for row,prediction in zip(inputs['rating_test'],predictions):
-            require(row['id']==prediction['id'],'rating held-out identity mismatch')
+            require(row['id']==prediction['id'] and row['role']==prediction['role']
+                    and row['targets']==prediction['targets'], 'rating held-out identity, role or target mismatch')
             actual=recurrent(rating['model'],row['sequence'])
             require(max(abs(a-b) for a,b in zip(actual,prediction['probabilities']))<1e-10,'saved temporal inference mismatch')
             p,y=actual[0],row['targets'][0];squared.append((p-y)**2);losses.append(-y*math.log(max(p,1e-12))-(1-y)*math.log(max(1-p,1e-12)))
+            role_rows.append((p,y,row['role']))
+        role_audit=role_calibration_audit(role_rows)
+        require(set(role_audit['roles'])==set(rating['report']['by_role']), 'rating role report identity mismatch')
+        for role, bins in role_audit['roles'].items():
+            reported=rating['report']['by_role'][role]['calibration']
+            require(len(reported)==len(bins), 'rating role calibration bin count mismatch')
+            for expected, actual_bin in zip(bins, reported):
+                for key in ('lower','upper','n','prediction','frequency'):
+                    a,b=expected[key],actual_bin[key]
+                    require((a is None and b is None) or (a is not None and b is not None
+                            and abs(a-b)<1e-10), 'rating role calibration summary mismatch')
         require(abs(sum(squared)/len(squared)-rating['report']['test']['brier'])<1e-10,'rating Brier summary mismatch')
         require(abs(sum(losses)/len(losses)-rating['report']['test']['log_loss'])<1e-10,'rating log-loss summary mismatch')
         conditionals=[];hazards=[]
@@ -85,7 +126,8 @@ def verify_training(path:Path)->dict:
             else:require(prediction['conditional_nll'] is None,'non-move received fee label')
         require(abs(sum(hazards)/len(hazards)-fee['report']['move']['brier'])<1e-10,'hazard summary mismatch')
         require(abs(sum(conditionals)/len(conditionals)-fee['report']['conditional_nll'])<1e-10,'conditional NLL summary mismatch')
-        summary.append(dict(seed=seed,rating_brier=sum(squared)/len(squared),fee_nll=sum(conditionals)/len(conditionals)))
+        summary.append(dict(seed=seed,rating_brier=sum(squared)/len(squared),fee_nll=sum(conditionals)/len(conditionals),
+                            role_calibration=role_audit))
     return dict(status='passed',profile='synthetic-diagnostic',seeds=summary,full_acceptance='blocked')
 
 
