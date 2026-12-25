@@ -143,6 +143,38 @@ def rank_discrimination_audit(rows):
     return reports
 
 
+def threshold_prevalence_audit(rows):
+    """Reweight observed threshold rates, holding class-conditional rates fixed.
+
+    Precision and selected share depend on the event prior even when true-
+    and false-positive rates are unchanged. Hypothetical priors are stress
+    controls, not estimated transfer or rating odds.
+    """
+    require(bool(rows), "empty threshold audit rows")
+    positives = negatives = tp = fp = 0
+    for p, y, _role in rows:
+        require(math.isfinite(p) and 0 <= p <= 1 and y in (0, 1),
+                "invalid threshold audit row")
+        if y == 1:
+            positives += 1
+            tp += p >= .5
+        else:
+            negatives += 1
+            fp += p >= .5
+    tpr = tp / positives if positives else None
+    fpr = fp / negatives if negatives else None
+    scenarios = []
+    for prior in (.1, .5, .9):
+        if tpr is None or fpr is None:
+            selection = precision = None
+        else:
+            selection = prior*tpr + (1-prior)*fpr
+            precision = prior*tpr / selection if selection > 0 else None
+        scenarios.append(dict(prevalence=prior, selection_rate=selection, precision=precision))
+    return dict(threshold=.5, positives=positives, negatives=negatives,
+                true_positive_rate=tpr, false_positive_rate=fpr, scenarios=scenarios)
+
+
 def verify_training(path:Path)->dict:
     config=json.loads((path/'CONFIG.json').read_text());require(config['mode']=='synthetic','training data mode changed')
     summary=[]
@@ -197,7 +229,8 @@ def verify_training(path:Path)->dict:
         summary.append(dict(seed=seed,rating_brier=sum(squared)/len(squared),fee_nll=sum(conditionals)/len(conditionals),
                             role_calibration=role_audit,
                             score_grid_calibration=calibration_refinement_audit(role_rows),
-                            rank_discrimination=rank_discrimination_audit(role_rows)))
+                            rank_discrimination=rank_discrimination_audit(role_rows),
+                            threshold_prior_sensitivity=threshold_prevalence_audit(role_rows)))
     return dict(status='passed',profile='synthetic-diagnostic',seeds=summary,full_acceptance='blocked')
 
 
