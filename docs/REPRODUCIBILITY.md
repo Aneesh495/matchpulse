@@ -31,3 +31,13 @@ Replay comparisons keep keys, ordering, types, integer counters, timestamps and 
 Diagnostic archives include `MATCHPULSE_PACKAGE.json` for source identity and keep npm's `package.json` intact. The distinct basename supports case-insensitive filesystems. Package extraction checks must compare every tracked file byte-for-byte before rebuilding and starting the standalone service.
 
 `make acceptance RUN_ID=full-new-id PROFILE=full` records blocked status and exits 2. It cannot pass without the actual-data campaign. `make data` and `make release` likewise fail clearly while acquisition and full acceptance are unavailable. `make replay SPEED=20` follows event-time delays and uses the same normalized ingestion path; a single delay over 60 seconds fails rather than sleep without a bound. `make ingest` ingests the authored packet without pacing. Operator-owned normalized JSONL can be supplied as `INPUT` after its fixture and source are seeded by the importer.
+
+Clustered Brier-score differences retain the observation-weighted bootstrap
+interval and expose a `cluster_leverage` diagnostic: equal-group mean, largest
+row share, delete-one-group means and whether omitting a group changes the sign.
+For at most four groups the report also enumerates every ordered cluster bootstrap
+selection (at most 256), with the same discrete percentile rule. This is a
+finite empirical distribution, not a guarantee of population coverage. A
+specific group is omitted with probability `(1 - 1/k)^k` under the bootstrap;
+a high-support group can dominate the pooled mean. Do not substitute an iid
+row bootstrap when the observations are clustered.

@@ -2,6 +2,7 @@
 from __future__ import annotations
 from collections import defaultdict
 import math
+import itertools
 import random
 from .contracts import ContractError,instant
 
@@ -60,7 +61,34 @@ def cluster_bootstrap(differences:list[float],groups:list[str],seed:int=29,repet
         values=[d for unit in samples for d in grouped[unit]]
         estimates.append(sum(values)/len(values))
     estimates.sort()
-    return dict(mean=sum(differences)/len(differences),lower=estimates[int(.025*repetitions)],upper=estimates[min(repetitions-1,int(.975*repetitions))],groups=len(units),repetitions=repetitions,seed=seed)
+    # Complementary estimands: resampling whole groups is not the same as
+    # weighting each retained group equally. Exclusion sensitivity is a
+    # deterministic diagnostic, not an independent confidence interval.
+    counts = [len(grouped[u]) for u in units]
+    sums = [math.fsum(grouped[u]) for u in units]
+    total_n = sum(counts)
+    pooled = math.fsum(sums)/total_n
+    prefix = [0.0]
+    for value in sums:
+        prefix.append(math.fsum((prefix[-1], value)))
+    suffix = [0.0]*(len(units)+1)
+    for i in range(len(units)-1,-1,-1):
+        suffix[i] = math.fsum((sums[i], suffix[i+1]))
+    omit = {u: math.fsum((prefix[i],suffix[i+1]))/(total_n-counts[i])
+            for i,u in enumerate(units)}
+    exact = None
+    if len(units) <= 4:  # at most 256 ordered bootstrap selections
+        distribution = sorted(math.fsum(sums[i] for i in picks)/sum(counts[i] for i in picks)
+                              for picks in itertools.product(range(len(units)),repeat=len(units)))
+        n = len(distribution)
+        exact = dict(resamples=n,lower=distribution[int(.025*n)],upper=distribution[min(n-1,int(.975*n))])
+    leverage = dict(equal_group_mean=math.fsum(v/n for v,n in zip(sums,counts))/len(units),
+                    largest_row_share=max(counts)/total_n,
+                    largest_group_omission_probability=(1-1/len(units))**len(units),
+                    leave_one_out=omit,
+                    sign_reversal_without_group=any((pooled<0<v) or (v<0<pooled) for v in omit.values()),
+                    exact_bootstrap=exact)
+    return dict(mean=sum(differences)/len(differences),lower=estimates[int(.025*repetitions)],upper=estimates[min(repetitions-1,int(.975*repetitions))],groups=len(units),repetitions=repetitions,seed=seed,cluster_leverage=leverage)
 
 
 def ridge_plus_minus(designs:list[list[float]],outcomes:list[float],penalty:float=10)->list[float]:
