@@ -1,10 +1,23 @@
 import math
 import unittest
-from matchpulse.numerics import Dense,bernoulli,gaussian_interval
+from matchpulse.numerics import Adam,Dense,bernoulli,gaussian_interval
 from matchpulse.contracts import ContractError
 
 
 class Gradients(unittest.TestCase):
+    def test_optimizer_clipping_preserves_finite_extreme_gradient_direction(self):
+        ordinary, extreme = Adam(2), Adam(2)
+        first, second = [0.0, 0.0], [0.0, 0.0]
+        self.assertEqual(ordinary.update(first, [3.0, 4.0]), 5.0)
+        self.assertAlmostEqual(extreme.update(second, [3e200, 4e200]) / 5e200, 1.0)
+        for x, y in zip(first + ordinary.m + ordinary.v, second + extreme.m + extreme.v):
+            self.assertAlmostEqual(x, y, places=14)
+        self.assertAlmostEqual(Adam(2).update([0.0, 0.0], [3e-250, 4e-250]) / 5e-250, 1.0)
+        rejected = Adam(2)
+        with self.assertRaises(ContractError):
+            rejected.update([0.0, 0.0], [float("inf"), float("nan")])
+        self.assertEqual(rejected.step, 0)
+
     def test_analytic_network_against_finite_difference(self):
         m=Dense(3,4,2,17);x=[.2,-.4,.5]
         output,h=m.forward(x);g=m.gradient(x,h,[.4,-.8])

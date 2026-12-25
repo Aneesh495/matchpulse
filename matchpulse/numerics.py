@@ -66,7 +66,9 @@ class Adam:
     def update(self, parameters: list[float], gradient: list[float]) -> float:
         if len(gradient)!=len(parameters) or len(self.m)!=len(parameters):
             raise ContractError("optimizer shape mismatch")
-        norm=math.sqrt(sum(g*g for g in gradient))
+        if any(not math.isfinite(g) for g in gradient):
+            raise ContractError("nonfinite gradient")
+        norm=math.hypot(*gradient)  # Avoid overflow/underflow from squaring components.
         if not math.isfinite(norm):
             raise ContractError("nonfinite gradient")
         scale=min(1,5/max(norm,1e-12))
