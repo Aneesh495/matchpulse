@@ -1,5 +1,6 @@
 """Recompute held-out model outputs and scores without importing training or model code."""
 from __future__ import annotations
+from bisect import bisect_left, bisect_right
 import hashlib
 import json
 import math
@@ -143,6 +144,44 @@ def rank_discrimination_audit(rows):
     return reports
 
 
+def role_rank_decomposition(rows):
+    """Exact pooled rank AUC split into within-role and cross-role pairs.
+
+    A role-specific score shift can change cross-role comparisons without
+    changing discrimination within any role. Unsupported pairs are null.
+    This describes the saved synthetic scores, not a role performance claim.
+    """
+    require(bool(rows), "empty role ranking rows")
+    groups = {}
+    for p, y, role in rows:
+        require(math.isfinite(p) and 0 <= p <= 1 and y in (0, 1)
+                and type(role) is int and 0 <= role < 8, "invalid role ranking row")
+        groups.setdefault(role, [[], []])[int(y)].append(p)
+    for negative, _positive in groups.values():
+        negative.sort()
+    matrix = []
+    within_pairs = cross_pairs = within_wins = cross_wins = 0
+    for role, (_, positives) in sorted(groups.items()):
+        for other, (negatives, _) in sorted(groups.items()):
+            pairs = len(positives) * len(negatives)
+            wins = sum(bisect_left(negatives, p) + bisect_right(negatives, p)
+                       for p in positives)
+            matrix.append(dict(positive_role=role, negative_role=other,
+                               pairs=pairs, doubled_wins=wins,
+                               auc=wins / (2 * pairs) if pairs else None))
+            if role == other:
+                within_pairs += pairs
+                within_wins += wins
+            else:
+                cross_pairs += pairs
+                cross_wins += wins
+    total = within_pairs + cross_pairs
+    return dict(pooled_auc=(within_wins + cross_wins) / (2 * total) if total else None,
+                within_role_auc=within_wins / (2 * within_pairs) if within_pairs else None,
+                cross_role_auc=cross_wins / (2 * cross_pairs) if cross_pairs else None,
+                within_pairs=within_pairs, cross_pairs=cross_pairs, role_pairs=matrix)
+
+
 def threshold_prevalence_audit(rows):
     """Reweight observed threshold rates, holding class-conditional rates fixed.
 
@@ -230,6 +269,7 @@ def verify_training(path:Path)->dict:
                             role_calibration=role_audit,
                             score_grid_calibration=calibration_refinement_audit(role_rows),
                             rank_discrimination=rank_discrimination_audit(role_rows),
+                            role_rank_decomposition=role_rank_decomposition(role_rows),
                             threshold_prior_sensitivity=threshold_prevalence_audit(role_rows)))
     return dict(status='passed',profile='synthetic-diagnostic',seeds=summary,full_acceptance='blocked')
 
