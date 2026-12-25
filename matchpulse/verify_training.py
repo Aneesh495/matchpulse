@@ -182,6 +182,33 @@ def role_rank_decomposition(rows):
                 within_pairs=within_pairs, cross_pairs=cross_pairs, role_pairs=matrix)
 
 
+def role_holdout_sensitivity(rows):
+    """Delete each role's incident rank pairs once, without refitting.
+
+    This is a descriptive stress test of a fixed score corpus, not an
+    independence assumption or uncertainty interval. Missing class support
+    after deletion yields null rather than a chance-level score.
+    """
+    report = role_rank_decomposition(rows)
+    matrix = report["role_pairs"]
+    roles = sorted({cell["positive_role"] for cell in matrix})
+    pooled = report["pooled_auc"]
+    results = []
+    for role in roles:
+        retained = [cell for cell in matrix
+                    if role not in (cell["positive_role"], cell["negative_role"])]
+        pairs = sum(cell["pairs"] for cell in retained)
+        wins = sum(cell["doubled_wins"] for cell in retained)
+        auc = wins / (2 * pairs) if pairs else None
+        delta = auc - pooled if auc is not None and pooled is not None else None
+        results.append(dict(role=role, remaining_pairs=pairs, auc=auc, delta=delta,
+                            crosses_half=((auc < .5 < pooled or pooled < .5 < auc)
+                                          if delta is not None else None)))
+    return dict(pooled_auc=pooled, without_role=results,
+                max_absolute_change=max((abs(row["delta"]) for row in results
+                                         if row["delta"] is not None), default=None))
+
+
 def threshold_prevalence_audit(rows):
     """Reweight observed threshold rates, holding class-conditional rates fixed.
 
@@ -270,6 +297,7 @@ def verify_training(path:Path)->dict:
                             score_grid_calibration=calibration_refinement_audit(role_rows),
                             rank_discrimination=rank_discrimination_audit(role_rows),
                             role_rank_decomposition=role_rank_decomposition(role_rows),
+                            role_holdout_sensitivity=role_holdout_sensitivity(role_rows),
                             threshold_prior_sensitivity=threshold_prevalence_audit(role_rows)))
     return dict(status='passed',profile='synthetic-diagnostic',seeds=summary,full_acceptance='blocked')
 
