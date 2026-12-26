@@ -47,6 +47,41 @@ def calibration(probabilities:list[float],targets:list[float],bins:int=5)->list[
     return result
 
 
+def threshold_transition_audit(original:list[float], revised:list[float],
+                               labels:list[int], threshold:float=.5)->dict:
+    """Account for changed decisions on frozen paired binary observations.
+
+    This is an exact descriptive identity, not a proposed decision rule,
+    a model comparison significance test, or a fitted threshold.
+    """
+    brier(original, labels)
+    brier(revised, labels)
+    if any(y not in (0, 1) for y in labels) or not math.isfinite(threshold) or not 0<=threshold<=1:
+        raise ContractError("expected binary labels and finite threshold")
+    up = [0, 0]
+    down = [0, 0]
+    old_correct = new_correct = old_selected = new_selected = 0
+    for a, b, y in zip(original, revised, labels, strict=True):
+        label = int(y)
+        old, new = a >= threshold, b >= threshold
+        old_correct += old == y
+        new_correct += new == y
+        old_selected += old
+        new_selected += new
+        if not old and new:
+            up[label] += 1
+        elif old and not new:
+            down[label] += 1
+    return dict(rows=len(labels), threshold=threshold,
+                upward=dict(negative=up[0],positive=up[1]),
+                downward=dict(negative=down[0],positive=down[1]),
+                unchanged=len(labels)-sum(up)-sum(down),
+                original_selected=old_selected,revised_selected=new_selected,
+                original_correct=old_correct,revised_correct=new_correct,
+                net_correct_change=up[1]+down[0]-up[0]-down[1],
+                scope="fixed paired binary decisions, descriptive only")
+
+
 def cluster_bootstrap(differences:list[float],groups:list[str],seed:int=29,repetitions:int=200)->dict:
     if len(differences)!=len(groups) or not differences:raise ContractError("invalid bootstrap units")
     grouped=defaultdict(list)
