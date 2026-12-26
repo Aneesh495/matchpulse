@@ -62,16 +62,27 @@ class PlayerState:
 
 
 def effective_events(events: list[Envelope]) -> tuple[list[Envelope], list[dict]]:
-    latest: dict[tuple[str, str], Envelope] = {}
-    changes = []
+    versions: dict[tuple[str, str], dict[int, Envelope]] = {}
     for e in events:
         key = (e.provider, e.event_id)
-        old = latest.get(key)
-        if old is None or e.revision > old.revision:
-            latest[key] = e
-            if old:
-                changes.append({"kind": "revision", "event_id": e.event_id,
-                    "old_revision": old.revision, "new_revision": e.revision})
+        by_revision = versions.setdefault(key, {})
+        old = by_revision.get(e.revision)
+        if old is not None and old.fact_hash() != e.fact_hash():
+            raise ContractError("conflicting event revision")
+        # Identical facts may arrive multiple times. Preserve the first known
+        # receipt independently of the order of the supplied envelopes.
+        if old is None or e.received_at < old.received_at:
+            by_revision[e.revision] = e
+
+    latest: dict[tuple[str, str], Envelope] = {}
+    changes = []
+    for key in sorted(versions):
+        by_revision = versions[key]
+        revisions = sorted(by_revision)
+        latest[key] = by_revision[revisions[-1]]
+        for previous, current in zip(revisions, revisions[1:]):
+            changes.append({"kind": "revision", "event_id": key[1],
+                "old_revision": previous, "new_revision": current})
     removed = set()
     for e in latest.values():
         if e.kind == "retract":
@@ -80,7 +91,7 @@ def effective_events(events: list[Envelope]) -> tuple[list[Envelope], list[dict]
                 changes.append({"kind": "pending-retraction", "event_id": e.event_id, "target": target[1]})
             removed.add(target)
             changes.append({"kind": "retraction", "event_id": e.event_id, "target": target[1], "reason": e.payload.get("reason", "provider correction")})
-    return sorted((e for k, e in latest.items() if k not in removed and e.kind != "retract"), key=lambda e: e.clock), changes
+    return sorted((e for k, e in latest.items() if k not in removed and e.kind != "retract"), key=lambda e: (e.clock, e.provider)), changes
 
 
 class RatingReducer:

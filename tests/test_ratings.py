@@ -1,4 +1,6 @@
+import itertools
 import unittest
+from matchpulse.contracts import ContractError
 from matchpulse.ratings import RatingReducer, effective_events
 from test_contracts import event
 
@@ -39,3 +41,24 @@ class Ratings(unittest.TestCase):
     def test_shootout_excluded(self):
         es=lineups()+[event(kind="goal",period=5,second=10,payload=dict(xg=0.8,xg_definition="penalty"))]
         self.assertEqual(RatingReducer(FIXTURE).run(es)["score"],[0,0])
+
+    def test_revision_evidence_is_independent_of_delivery_order(self):
+        first = event(event_id="r", revision=1, kind="pass", payload={"x": 1})
+        second = event(event_id="r", revision=2, kind="pass", payload={"x": 2})
+        third = event(event_id="r", revision=3, kind="pass", payload={"x": 3})
+        earliest = event(event_id="r", revision=3, kind="pass", payload={"x": 3})
+        repeated = event(event_id="r", revision=3, kind="pass", payload={"x": 3},
+                         received_at="2024-01-01T12:00:02Z")
+        expected = ([earliest], [
+            {"kind": "revision", "event_id": "r", "old_revision": 1, "new_revision": 2},
+            {"kind": "revision", "event_id": "r", "old_revision": 2, "new_revision": 3},
+        ])
+        for ordering in itertools.permutations([first, second, third, repeated]):
+            self.assertEqual(effective_events(list(ordering)), expected)
+
+    def test_conflicting_equal_revision_is_not_silently_selected(self):
+        first = event(event_id="r", revision=1, payload={"x": 1})
+        second = event(event_id="r", revision=1, payload={"x": 2})
+        for ordering in ([first, second], [second, first]):
+            with self.assertRaisesRegex(ContractError, "conflicting event revision"):
+                effective_events(ordering)
