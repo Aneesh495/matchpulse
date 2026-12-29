@@ -19,7 +19,8 @@ const {chromium}=require("playwright");
   page.on("pageerror",e=>errors.push(e.message));
   page.on("request",r=>{if(!r.url().startsWith(base)&&!r.url().startsWith("blob:")&&!r.url().startsWith("data:"))errors.push(r.url());});
   await page.goto(base);
-  await page.getByText("Local replay",{exact:true}).waitFor({timeout:120000});
+  try { await page.waitForFunction(()=>document.querySelector(".connection")?.textContent.includes("Local replay"),undefined,{timeout:30000}); }
+  catch(e){ throw Error("Replay startup failed: "+JSON.stringify({body:(await page.locator("body").innerText()).slice(0,1400),errors,reason:e.message})); }
   await page.locator("#finish").click();
   await page.waitForFunction(()=>document.querySelector(".match-state").textContent==="FULL TIME",undefined,{timeout:120000});
   assert.match(await page.locator(".score strong").textContent(),/1\s*:\s*0/);
