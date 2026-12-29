@@ -15,6 +15,7 @@ def softplus(x: float) -> float:
 
 
 def bernoulli(logit: float, target: float) -> tuple[float,float]:
+    logit=finite(logit,-math.inf,math.inf,"Bernoulli logit")
     finite(target,0,1,"Bernoulli target")
     # Keep the exponentially small tail before subtracting a unit target.
     # Computing sigmoid(logit) - 1 rounds to zero long before underflow.
@@ -61,11 +62,13 @@ def gaussian_interval(mu: float, log_sigma: float, lower: float | None, upper: f
 
 class Adam:
     def __init__(self, n: int, rate: float=0.01):
-        self.m=[0.0]*n;self.v=[0.0]*n;self.step=0;self.rate=rate
+        self.m=[0.0]*n;self.v=[0.0]*n;self.step=0;self.rate=finite(rate,1e-8,1.0,"learning rate")
 
     def update(self, parameters: list[float], gradient: list[float]) -> float:
-        if len(gradient)!=len(parameters) or len(self.m)!=len(parameters):
+        if len(gradient)!=len(parameters) or len(self.m)!=len(parameters) or len(self.v)!=len(parameters):
             raise ContractError("optimizer shape mismatch")
+        if any(not math.isfinite(p) for p in parameters):
+            raise ContractError("nonfinite parameter")
         if any(not math.isfinite(g) for g in gradient):
             raise ContractError("nonfinite gradient")
         norm=math.hypot(*gradient)  # Avoid overflow/underflow from squaring components.

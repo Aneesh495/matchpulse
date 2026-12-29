@@ -83,3 +83,20 @@ class Gradients(unittest.TestCase):
                      (float("inf"), 0., None, .2)]:
             with self.subTest(args=args), self.assertRaises(ContractError):
                 gaussian_interval(*args)
+
+    def test_invalid_objective_and_optimizer_inputs_do_not_mutate_state(self):
+        for logit in (math.nan, math.inf, -math.inf, True, "bad"):
+            with self.subTest(logit=logit), self.assertRaises(ContractError):
+                bernoulli(logit, 1)
+        for rate in (math.nan, math.inf, -0.1, 0.0, 1.1, True):
+            with self.subTest(rate=rate), self.assertRaises(ContractError):
+                Adam(2, rate)
+        model = Adam(2)
+        model.update([0., 0.], [1., -2.])
+        before = model.state()
+        for bad in (math.nan, math.inf, -math.inf):
+            parameters = [1., bad]
+            with self.subTest(parameter=bad), self.assertRaises(ContractError):
+                model.update(parameters, [1., 2.])
+            self.assertEqual(model.state(), before)
+            self.assertEqual(parameters[0], 1.)
