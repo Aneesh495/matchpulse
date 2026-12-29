@@ -35,8 +35,10 @@ Diagnostic archives include `MATCHPULSE_PACKAGE.json` for source identity and ke
 Clustered Brier-score differences retain the observation-weighted bootstrap
 interval and expose a `cluster_leverage` diagnostic: equal-group mean, largest
 row share, delete-one-group means and whether omitting a group changes the sign.
-For at most four groups the report also enumerates every ordered cluster bootstrap
-selection (at most 256), with the same discrete percentile rule. This is a
+For at most eight groups the report computes the exact ordered cluster bootstrap
+distribution by grouping identical occupancy vectors with integer multinomial
+weights. Eight groups represent 16,777,216 ordered draws in only 6,435 patterns;
+the discrete percentile rule is unchanged. This is a
 finite empirical distribution, not a guarantee of population coverage. A
 specific group is omitted with probability `(1 - 1/k)^k` under the bootstrap;
 a high-support group can dominate the pooled mean. Do not substitute an iid
