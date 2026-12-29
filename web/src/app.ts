@@ -1,4 +1,5 @@
 import {esc,money} from './format.js';
+import {hosted,browserApi,downloadTicker} from './browser.js';
 import {contextPanel,feeComparison,priceHistory} from './research.js';
 import type {State,Match,Estimate,History,Step,Comparison} from './types.js';
 
@@ -35,6 +36,7 @@ const icon=(name:string)=>{
 };
 
 async function api<T>(path:string,body?:unknown,signal?:AbortSignal):Promise<T>{
+ if(hosted)return browserApi<T>(path,body,signal);
  const response=await fetch(`/api/${path}`,body===undefined?{signal}:{signal,method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
  if(!response.ok){const info=await response.json().catch(()=>({error:response.statusText}));throw new Error(info.error??'Request failed');}
  return response.json() as Promise<T>;
@@ -49,9 +51,9 @@ function render(){
  const oldFocus=document.activeElement as HTMLElement|null;
  const focusId=oldFocus?.id;
  const focusKey=oldFocus?.dataset.player?`[data-player="${CSS.escape(oldFocus.dataset.player)}"].${CSS.escape(oldFocus.classList.item(0)??"player-link")}`:oldFocus?.dataset.compare?`[data-compare="${CSS.escape(oldFocus.dataset.compare)}"]`:null;
- const selection=oldFocus instanceof HTMLInputElement?[oldFocus.selectionStart,oldFocus.selectionEnd]:null;
- root.innerHTML=`<aside class="sidebar"><a href="#" class="brand" aria-label="Matchpulse home"><span class="brand-icon">${icon('pulse')}</span>matchpulse<span class="brand-dot">.</span></a><div class="workspace"><span class="workspace-badge">MP</span><span>Research workspace<small>Local edition</small></span><span class="tiny">⌄</span></div><div class="nav-label">WORKSPACE</div><nav aria-label="Main navigation">${navButton('match','Match centre','grid')}${navButton('ticker','Transfer terminal','chart')}${navButton('coverage','Coverage','globe')}${navButton('method','Method & provenance','book')}</nav><div class="sidebar-bottom"><div class="research-note">Built for the questions<br>behind the score.<span>Event contribution. With context.</span></div><div class="profile"><span class="avatar">R</span><span>Research session<small>No live feed connected</small></span></div></div></aside>
- <div class="shell"><header class="topbar"><div class="breadcrumb">Workspace <span>/</span> <strong>${esc({match:'Match centre',ticker:'Transfer terminal',coverage:'Coverage',method:'Method & provenance'}[view])}</strong></div><div class="connection"><i class="${connection==='Connected'?'online':''}"></i>${esc(connection)}<span class="local-badge">LOCAL</span></div></header>
+ const selection=oldFocus instanceof HTMLInputElement&&oldFocus.selectionStart!==null&&oldFocus.selectionEnd!==null?[oldFocus.selectionStart,oldFocus.selectionEnd]:null;
+ root.innerHTML=`<aside class="sidebar"><a href="#" class="brand" aria-label="Matchpulse home"><span class="brand-icon">${icon('pulse')}</span>matchpulse<span class="brand-dot">.</span></a><div class="workspace"><span class="workspace-badge">MP</span><span>Research workspace<small>${hosted?'Browser replay':'Local edition'}</small></span><span class="tiny">⌄</span></div><div class="nav-label">WORKSPACE</div><nav aria-label="Main navigation">${navButton('match','Match centre','grid')}${navButton('ticker','Transfer terminal','chart')}${navButton('coverage','Coverage','globe')}${navButton('method','Method & provenance','book')}</nav><div class="sidebar-bottom"><div class="research-note">Built for the questions<br>behind the score.<span>Event contribution. With context.</span></div><div class="profile"><span class="avatar">R</span><span>Research session<small>${hosted?'In-memory fictional fixture':'No live feed connected'}</small></span></div></div></aside>
+ <div class="shell"><header class="topbar"><div class="breadcrumb">Workspace <span>/</span> <strong>${esc({match:'Match centre',ticker:'Transfer terminal',coverage:'Coverage',method:'Method & provenance'}[view])}</strong></div><div class="connection"><i class="${connection==='Connected'?'online':''}"></i>${esc(connection)}<span class="local-badge">${hosted?'BROWSER':'LOCAL'}</span></div></header>
  <main id="main" tabindex="-1"><div class="notice"><span class="notice-mark">R</span><span><strong>${view==='match'&&m?.mode==='archive'?'Local archive':'Synthetic replay'}</strong> · ${view==='match'&&m?.mode==='archive'?'Operator-authorized local research. Historical publication clocks unavailable.':'Fictional players and events.'} Ratings are an uncalibrated baseline. Fee outputs are diagnostics.</span><button data-view="method" class="text-button">About this data ${icon('arrow')}</button></div>
  ${error?`<div class="error" role="alert">${esc(error)}<button id="dismiss-error" aria-label="Dismiss error">${icon('close')}</button></div>`:''}
  ${view==='match'&&m?matchView(m):view==='ticker'?tickerView():view==='coverage'?coverageView():methodView()}
@@ -131,6 +133,7 @@ function pause(){playing=false;if(timer)clearTimeout(timer);timer=null;}
 async function inspect(id:string){inspectorAbort?.abort();const controller=new AbortController();inspectorAbort=controller;inspected=id;history=null;render();document.getElementById('close-drawer')?.focus();try{const result=await api<History>(playerHistoryUrl(id),undefined,controller.signal);if(controller.signal.aborted||inspected!==id)return;history=result;render();}catch(e){if(controller.signal.aborted)return;error=(e as Error).message;render();}}
 function closeDrawer(){inspectorAbort?.abort();inspectorAbort=null;const old=inspected;inspected=null;history=null;render();document.querySelector<HTMLElement>(`[data-player="${CSS.escape(old??'')}"]`)?.focus();}
 function bind(){
+ if(hosted)document.querySelectorAll<HTMLAnchorElement>('a[href^="/api/export.csv"]').forEach(a=>{a.onclick=event=>{event.preventDefault();void downloadTicker(a.getAttribute('href')??'').catch(e=>{error=(e as Error).message;render();});};});
  document.querySelectorAll<HTMLElement>('[data-view]').forEach(b=>b.onclick=()=>{view=b.dataset.view!;filter='';render();window.scrollTo({top:0});document.getElementById('main')?.focus({preventScroll:true});});
  document.querySelectorAll<HTMLElement>('[data-match]').forEach(b=>b.onclick=()=>{selected=b.dataset.match!;revision=null;side='all';selectedPlayers.clear();render();});
  document.querySelectorAll<HTMLElement>('[data-side]').forEach(b=>b.onclick=()=>{side=b.dataset.side!;render();});
@@ -158,6 +161,7 @@ document.addEventListener('keydown',e=>{
  }
 });
 function connect(){
+ if(hosted){connection='Local replay';render();return;}
  source=new EventSource('/api/events');
  source.addEventListener('open',()=>{connection='Connected';render();});
  source.addEventListener('error',()=>{connection='Reconnecting';render();});
@@ -165,4 +169,4 @@ function connect(){
  source.addEventListener('update',event=>{const record=JSON.parse((event as MessageEvent).data);if(!state||record.seq<=state.seq)return;state.seq=record.seq;if(record.kind==='snapshot'){const m=record.data as Match;state.matches=state.matches.map(old=>old.id===m.id?m:old);}if(record.kind==='ticker'||record.kind==='ticker-retraction'||record.kind==='transaction'||record.kind==='context'){void api<State>('state').then(s=>{state=s;render();}).catch(()=>{connection='Reconnecting';render();});}else render();});
 }
 window.addEventListener('beforeunload',()=>{pause();source?.close();});
-void api<State>('state').then(s=>{state=s;finished=s.ticker.some(e=>e.transactions?.length);render();connect();}).catch(e=>{root.innerHTML=`<div class="offline"><h1>Service unavailable</h1><p>${esc(e.message)}</p><p>Start the Go service with <code>make live-demo</code>, then reload.</p><button id="reload">Retry</button></div>`;document.getElementById('reload')!.onclick=()=>location.reload();});
+void api<State>('state').then(s=>{state=s;finished=s.ticker.some(e=>e.transactions?.length);render();connect();}).catch(e=>{root.innerHTML=`<div class="offline"><h1>Service unavailable</h1><p>${esc(e.message)}</p><p>${hosted?'Reload to restart the browser engine.':'Start the Go service with <code>make live-demo</code>, then reload.'}</p><button id="reload">Retry</button></div>`;document.getElementById('reload')!.onclick=()=>location.reload();});
