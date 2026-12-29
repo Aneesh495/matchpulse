@@ -4,6 +4,13 @@ A local football contribution and transfer research terminal. Python owns the or
 
 **This is a runnable diagnostic build. The full project brief is incomplete.** No actual licensed live feed, large linked research corpus, empirical model calibration or Europe-wide roster completeness is claimed. [Build status and remaining gates](docs/BUILD_STATUS.md).
 
+### Browser replay edition
+
+The static build runs the actual Python fixture reducer, versioned journal and estimate/history/CSV operations in an in-memory SQLite WebAssembly worker. It uses only the authored fictional fixture; no live feed, private imported archive, server token or model is included. Reload to begin a new replay. The browser runtime uses Python 3.12 solely for this tested scoped reference path; the native Go/Python 3.13 deployment remains unchanged.
+
+Build with `npm run build` and `python scripts/build-pages.py`; serve `dist/pages` locally. Native and WASM correctness and full production browser checks are separate gates.
+
+
 ```sh
 make bootstrap
 make build
