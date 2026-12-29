@@ -2,7 +2,6 @@
 from __future__ import annotations
 from collections import defaultdict
 import math
-import itertools
 import random
 from .contracts import ContractError,instant
 
@@ -82,6 +81,39 @@ def threshold_transition_audit(original:list[float], revised:list[float],
                 scope="fixed paired binary decisions, descriptive only")
 
 
+def _exact_cluster_distribution(sums:list[float],counts:list[int])->dict|None:
+    """Compress ordered draws by occupancy; retain exact multinomial mass."""
+    k = len(sums)
+    if k > 8:
+        return None
+    distribution = []
+    def visit(i, remaining, multiplicity, occupancy):
+        if i == k-1:
+            picks = occupancy + [remaining]
+            value = math.fsum(sums[j] for j, n in enumerate(picks) for _ in range(n))
+            denominator = sum(n*counts[j] for j, n in enumerate(picks))
+            distribution.append((value/denominator, multiplicity))
+            return
+        for n in range(remaining+1):
+            visit(i+1, remaining-n, multiplicity*math.comb(remaining,n), occupancy+[n])
+    visit(0,k,1,[])
+    total = k**k
+    if sum(mass for _, mass in distribution) != total:
+        raise AssertionError("multinomial bootstrap mass mismatch")
+    distribution.sort()
+    ranks = (total//40, min(total-1,39*total//40))
+    quantiles = []
+    cumulative = 0
+    for value, mass in distribution:
+        cumulative += mass
+        while len(quantiles) < 2 and ranks[len(quantiles)] < cumulative:
+            quantiles.append(value)
+        if len(quantiles) == 2:
+            break
+    return dict(resamples=total, lower=quantiles[0], upper=quantiles[1],
+                occupancy_patterns=len(distribution))
+
+
 def cluster_bootstrap(differences:list[float],groups:list[str],seed:int=29,repetitions:int=200)->dict:
     if len(differences)!=len(groups) or not differences:raise ContractError("invalid bootstrap units")
     grouped=defaultdict(list)
@@ -111,12 +143,7 @@ def cluster_bootstrap(differences:list[float],groups:list[str],seed:int=29,repet
         suffix[i] = math.fsum((sums[i], suffix[i+1]))
     omit = {u: math.fsum((prefix[i],suffix[i+1]))/(total_n-counts[i])
             for i,u in enumerate(units)}
-    exact = None
-    if len(units) <= 4:  # at most 256 ordered bootstrap selections
-        distribution = sorted(math.fsum(sums[i] for i in picks)/sum(counts[i] for i in picks)
-                              for picks in itertools.product(range(len(units)),repeat=len(units)))
-        n = len(distribution)
-        exact = dict(resamples=n,lower=distribution[int(.025*n)],upper=distribution[min(n-1,int(.975*n))])
+    exact = _exact_cluster_distribution(sums, counts)
     leverage = dict(equal_group_mean=math.fsum(v/n for v,n in zip(sums,counts))/len(units),
                     largest_row_share=max(counts)/total_n,
                     largest_group_omission_probability=(1-1/len(units))**len(units),
